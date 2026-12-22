@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>はじまりの旅 GRAND EDITION</title>
+<style>
+:root{color-scheme:dark;--gold:#e5c77d;--panel:#15251ff2;--ink:#fff0ca}
+*{box-sizing:border-box}body{margin:0;background:#101820;color:var(--ink);font-family:system-ui,-apple-system,sans-serif}
+.app{width:min(100%,980px);margin:auto;padding:10px}.head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+h1{font-size:clamp(18px,4vw,26px);margin:0}.sub{font-size:11px;color:#b7c6b0}
+.frame{position:relative;border:4px solid var(--gold);border-radius:8px;overflow:hidden;background:#315b37;box-shadow:0 10px 32px #0009}
+canvas#world{display:block;width:100%;height:auto;image-rendering:pixelated;touch-action:none}
+.hud,.loc{position:absolute;top:7px;background:#101b18eF;border:1px solid var(--gold);border-radius:5px;padding:5px 8px;font-size:11px;line-height:1.45;pointer-events:none}.hud{left:7px}.loc{right:7px}
+.overlay{position:absolute;inset:0;z-index:20;background:#07100bd9;display:flex;align-items:center;justify-content:center;padding:12px}
+.panel{position:relative;z-index:21;pointer-events:auto;width:min(100%,570px);max-height:95%;overflow:auto;background:#182a23;border:2px solid var(--gold);border-radius:8px;padding:13px;box-shadow:0 8px 30px #0009}
+.panel h2{font-size:18px;margin:0 0 8px;color:#f2d58e}.panel p{font-size:13px;line-height:1.6;margin:6px 0}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+button{position:relative;z-index:22;pointer-events:auto;font:inherit;color:var(--ink);background:#2d4938;border:1px solid #bda66c;border-radius:5px;padding:9px 8px;min-height:40px;touch-action:manipulation;cursor:pointer}
+button:active{background:#587548}button:disabled{opacity:.4}
+.row{display:flex;gap:7px;flex-wrap:wrap;margin-top:8px}.row button{flex:1}
+.controls{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:9px}
+.pad{display:grid;grid-template-columns:repeat(3,48px);grid-template-rows:repeat(2,44px);gap:3px}.pad button{padding:0;font-size:19px}.pad button:nth-child(1){grid-column:2}.pad button:nth-child(2){grid-column:1;grid-row:2}.pad button:nth-child(3){grid-column:2;grid-row:2}.pad button:nth-child(4){grid-column:3;grid-row:2}
+.actions{display:grid;grid-template-columns:repeat(2,1fr);gap:5px}.actions button{min-width:66px}
+.note{font-size:11px;color:#aebdab;margin:8px 2px;line-height:1.5}.hidden{display:none!important}.bar{height:7px;background:#483c30;border:1px solid #9d8b65;border-radius:9px;overflow:hidden}.bar span{display:block;height:100%;background:#9ac66a}
+.item{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid #52634d;padding:6px 0;font-size:12px}
+@media(min-width:760px){.controls{display:none}.app{padding:18px}.note{font-size:12px}}
+</style>
+</head>
+<body><main class="app">
+<header class="head"><div><h1>はじまりの旅 GRAND EDITION</h1><div class="sub">PIXEL FANTASY RPG — 冒険は、まだ終わらない。</div></div><div class="sub">移動：矢印 / WASD　決定：Enter / Space</div></header>
+<div class="frame">
+<canvas id="world" width="640" height="416"></canvas>
+<div class="hud" id="hud"></div><div class="loc" id="loc"></div>
+<div class="overlay hidden" id="overlay"><section class="panel"><h2 id="ptitle"></h2><div id="pbody"></div><div class="row" id="pbuttons"></div></section></div>
+</div>
+<div class="controls"><div class="pad"><button data-dir="up">▲</button><button data-dir="left">◀</button><button data-dir="down">▼</button><button data-dir="right">▶</button></div><div class="actions"><button id="interact">調べる</button><button id="menu">メニュー</button></div></div>
+<div class="note">スマホ：十字キーで移動、「調べる」で会話・宝箱・入口を調べます。PC：矢印キー / WASD、Enterで決定。セーブはこの端末のブラウザ内に保存されます。</div>
+</main>
+<script>
+(()=>{
+'use strict';
+const $=id=>document.getElementById(id),c=$('world'),g=c.getContext('2d');
+const T=32,W=20,H=13,keys={};let frame=0,lock=0,dialogue=null,battle=null;
+const names=['ミナト村','風わたる草原','こだまの洞窟','翠風の森','忘れられた遺跡','紅砂の砂漠','白銀の雪原','星火山','天空回廊','深淵の迷宮'];
+const ids=['village','field','cave','forest','ruins','desert','ice','volcano','sky','abyss'];
+const themes=['village','field','cave','forest','ruins','desert','ice','volcano','sky','abyss'];
+const maps={},objects={};
+const bossNames=['','', '洞窟のゴーレム','森の古代樹','遺跡の守護像','砂嵐の王','氷晶竜','熔岩巨人','天空騎士','深淵の王'];
+const enemyBook={
+'スライム':[18,6,2,8,5],'おおねずみ':[28,8,3,13,8],'洞窟コウモリ':[25,9,3,15,10],
+'森ウルフ':[42,13,5,25,18],'毒キノコ':[36,11,4,22,15],'遺跡ゴーレム':[62,18,10,45,32],
+'砂サソリ':[82,24,12,65,44],'アイスバード':[105,29,16,88,60],'マグマスライム':[138,35,20,115,78],
+'天空ガーディアン':[180,43,25,155,105],'深淵の影':[235,51,31,205,140],
+'メタルフェアリー':[9,7,48,520,420],
+'洞窟のゴーレム':[180,20,12,220,150],'森の古代樹':[320,29,18,420,280],
+'遺跡の守護像':[480,38,25,700,450],'砂嵐の王':[650,48,32,1000,650],
+'氷晶竜':[850,58,40,1450,900],'熔岩巨人':[1100,68,48,1900,1200],
+'天空騎士':[1450,80,56,2600,1700],'深淵の王':[2200,98,68,4500,3000]
+};
+const fresh=()=>({level:1,exp:0,hp:42,maxHp:42,mp:16,maxMp:16,atk:9,def:4,gold:30,x:10,y:9,dir:'down',potions:4,ethers:2,weapon:0,armor:0,skills:['斬撃','ヒール'],skillPoints:0});
+let player=fresh(),scene='village';
+let data={bosses:{},chests:{},kills:{},materials:{wood:0,ore:0,crystal:0,ice:0,ember:0,star:0},quests:{},achievements:{},play:0,fish:0,craft:0,story:0};
+let saveTick=0;
+function initMap(id,i){
+ const w=[24,38,24,42,38,42,42,40,40,46][i],h=[20,30,22,34,32,34,34,32,32,38][i];
+ let tiles=Array.from({length:h},(_,y)=>Array.from({length:w},(_,x)=>{
+  if(x===0||y===0||x===w-1||y===h-1)return 2;
+  const r=(x*31+y*17+x*y*7+i*13)%100;
+  if(i===2)return r<8?5:4;
+  if(i===3)return r<17?2:0;
+  if(i===4)return r<13?4:0;
+  if(i===5)return r<12?4:0;
+  if(i===6)return r<12?3:0;
+  if(i===7)return r<13?5:0;
+  if(i===8)return r<10?3:0;
+  if(i===9)return r<16?5:0;
+  if(i===0&&((x>16&&y<6)||(x<8&&y<5)))return 2;
+  return 0;
+ }));
+ for(let x=2;x<w-2;x++)tiles[Math.floor(h/2)][x]=1;
+ for(let y=2;y<h-2;y++)tiles[y][Math.floor(w/2)]=1;
+ let obs=[];
+ if(i===0){obs=[{x:5,y:5,t:'house'},{x:18,y:10,t:'house'},{x:9,y:8,t:'elder'},{x:13,y:10,t:'guard'},{x:4,y:14,t:'well'},{x:20,y:8,t:'sign'},{x:22,y:10,t:'portal'}];}
+ else {
+  for(let n=0;n<24+i*2;n++){let x=2+(n*13+5)%(w-4),y=2+(n*9+7)%(h-4);if(tiles[y][x]===0)obs.push({x,y,t:i===3?'tree':'rock'});}
+  obs.push({x:w-4,y:Math.floor(h/2),t:'portal'});
+  obs.push({x:Math.floor(w/2),y:h-5,t:'boss'});
+  obs.push({x:4,y:4,t:'chest',key:id});
+  if(i===1)obs.push({x:w-6,y:Math.floor(h/2)-2,t:'cave'});
+  if(i===2)obs.push({x:w-6,y:h-5,t:'boss'});
+  if(i===1)obs.push({x:12,y:Math.floor(h/2)-2,t:'herb'});
+ }
+ maps[id]={w,h,tiles};objects[id]=obs;
+}
+ids.forEach(initMap);
+function save(){try{localStorage.setItem('hajimari-grand-save',JSON.stringify({player,scene,data}));$('saveStatus')?.replaceChildren();}catch(e){}}
+function load(){try{const s=JSON.parse(localStorage.getItem('hajimari-grand-save'));if(s){player={...player,...s.player};scene=ids.includes(s.scene)?s.scene:'village';data={...data,...s.data};}}catch(e){}}
+function tile(x,y,v,id){
+ const palettes={village:['#65934d','#b99b69','#315f3b','#347f9b'],field:['#659b4e','#c5aa73','#315d3b','#347f9b'],cave:['#69635a','#70695f','#2b3030','#347f9b'],forest:['#376e3d','#aa9468','#21482e','#347f9b'],ruins:['#77766c','#b5a68b','#494b48','#347f9b'],desert:['#c5a05b','#dbc07b','#7e5e37','#347f9b'],ice:['#a7c8ce','#d4e1dc','#668a9a','#347f9b'],volcano:['#51443d','#b16b3e','#272b2c','#347f9b'],sky:['#9ab6d0','#d4c7a0','#647b98','#347f9b'],abyss:['#3c3a55','#77708b','#24243b','#347f9b']};
+ const p=palettes[id]||palettes.field,px=x*T,py=y*T;
+ if(v===0||v===4||v===5){g.fillStyle=v===0?p[0]:v===4?p[1]:p[2];g.fillRect(px,py,T,T);if((x*11+y*13)%7===0){g.fillStyle='#ffffff22';g.fillRect(px+8,py+12,4,3);}}
+ else if(v===1){g.fillStyle=p[1];g.fillRect(px,py,T,T);g.fillStyle='#ffffff33';g.fillRect(px+5,py+8,5,2);g.fillRect(px+19,py+23,4,2);}
+ else if(v===2){g.fillStyle=p[2];g.fillRect(px,py,T,T);}
+ else if(v===3){g.fillStyle=p[3];g.fillRect(px,py,T,T);g.fillStyle='#9ee9ee';g.fillRect(px+4,py+9,13,2);}
+}
+function person(px,py,color='#4777a1'){
+ g.fillStyle='#2d3029';g.fillRect(px+9,py+26,14,5);g.fillStyle=color;g.fillRect(px+7,py+12,18,14);
+ g.fillStyle='#edc08c';g.fillRect(px+10,py+3,14,12);g.fillStyle='#513b2b';g.fillRect(px+9,py+1,16,6);
+ g.fillStyle='#241f1c';g.fillRect(px+13,py+8,2,2);g.fillRect(px+20,py+8,2,2);
+}
+function object(o,px,py){
+ if(o.t==='tree'){g.fillStyle='#4a3324';g.fillRect(px+13,py+18,7,14);g.fillStyle='#245435';g.fillRect(px+2,py+3,28,25);g.fillStyle='#4b934b';g.fillRect(px+7,py+7,18,16);}
+ else if(o.t==='rock'){g.fillStyle='#6e716b';g.fillRect(px+5,py+13,23,17);g.fillStyle='#a1a59a';g.fillRect(px+10,py+8,13,15);}
+ else if(o.t==='house'){g.fillStyle='#815637';g.fillRect(px+1,py+12,30,20);g.fillStyle='#b65f40';g.fillRect(px-2,py+4,36,13);g.fillStyle='#30251d';g.fillRect(px+13,py+19,8,13);}
+ else if(o.t==='elder'||o.t==='guard')person(px,py,o.t==='elder'?'#977047':'#547b91');
+ else if(o.t==='well'){g.fillStyle='#a6ada0';g.fillRect(px+4,py+14,24,16);g.fillStyle='#3e8da6';g.fillRect(px+9,py+18,14,8);}
+ else if(o.t==='sign'){g.fillStyle='#d1ac67';g.fillRect(px+4,py+5,25,13);g.fillStyle='#583c25';g.fillRect(px+14,py+17,4,15);}
+ else if(o.t==='portal'){g.fillStyle='#312448';g.fillRect(px+4,py+4,24,28);g.fillStyle='#a78be7';g.fillRect(px+9,py+8,14,21);g.fillStyle='#eee2ff';g.fillRect(px+14,py+12,4,13);}
+ else if(o.t==='chest'){g.fillStyle='#70421f';g.fillRect(px+4,py+13,24,16);g.fillStyle='#e0b453';g.fillRect(px+4,py+18,24,4);g.fillRect(px+14,py+16,4,8);}
+ else if(o.t==='boss'){g.fillStyle='#a68d52';g.fillRect(px+3,py+4,26,27);g.fillStyle='#26242a';g.fillRect(px+9,py+10,14,21);}
+ else if(o.t==='cave'){g.fillStyle='#6b665d';g.fillRect(px+2,py+5,28,27);g.fillStyle='#161c1b';g.fillRect(px+8,py+12,16,20);}
+ else if(o.t==='herb'){g.fillStyle='#4a9c4f';g.fillRect(px+14,py+13,4,17);g.fillRect(px+7,py+17,9,4);g.fillRect(px+17,py+21,8,4);}
+}
+function objAt(x,y){return (objects[scene]||[]).find(o=>o.x===x&&o.y===y&&!(o.t==='chest'&&data.chests[o.key])&&!(o.t==='herb'&&data.herb));}
+function blocked(x,y){const m=maps[scene];if(x<1||y<1||x>=m.w-1||y>=m.h-1)return true;const v=m.tiles[y][x];if([2,3,5].includes(v))return true;const o=objAt(x,y);return !!o&&['tree','rock','house','elder','guard','well','sign','chest','boss','cave','portal'].includes(o.t);}
+function draw(){
+ const m=maps[scene],camX=Math.max(0,Math.min(m.w*T-640,player.x*T-320)),camY=Math.max(0,Math.min(m.h*T-416,player.y*T-208));
+ for(let sy=0;sy<14;sy++)for(let sx=0;sx<21;sx++){let x=Math.floor(camX/T)+sx,y=Math.floor(camY/T)+sy;if(m.tiles[y]?.[x]!==undefined)tile(x,y,m.tiles[y][x],scene);}
+ (objects[scene]||[]).forEach(o=>{if(o.t==='herb'&&data.herb)return;object(o,o.x*T-camX,o.y*T-camY);});
+ person(player.x*T-camX-16,player.y*T-camY-24,scene==='village'?'#4777a1':'#4b75a7');
+ $('loc').textContent=names[ids.indexOf(scene)];
+ $('hud').innerHTML=`Lv.${player.level} HP ${player.hp}/${player.maxHp}<br>MP ${player.mp}/${player.maxMp} G ${player.gold}`;
+}
+function panel(title,body,buttons=[]){$('ptitle').textContent=title;$('pbody').innerHTML=body;$('pbuttons').replaceChildren();buttons.forEach(([label,fn])=>{let b=document.createElement('button');b.textContent=label;b.onclick=fn;$('pbuttons').append(b);});$('overlay').classList.remove('hidden');}
+function close(){dialogue=null;$('overlay').classList.add('hidden');}
+function say(title,lines,buttons){panel(title,lines.map(x=>`<p>${x}</p>`).join(''),buttons||[['閉じる',close]]);}
+function enterRegion(id){scene=id;let m=maps[id];player.x=3;player.y=Math.floor(m.h/2);player.dir='right';save();}
+function regionOpen(i){if(i<=2)return true;return !!data.bosses[ids[i-1]];}
+function move(dx,dy){
+ if(!$('overlay').classList.contains('hidden')||battle)return;
+ player.dir=dx<0?'left':dx>0?'right':dy<0?'up':'down';let x=player.x+dx,y=player.y+dy;
+ if(!blocked(x,y)){player.x=x;player.y=y;lock=7;
+  if(scene!=='village'&&Math.random()<.075)encounter();
+  if(scene==='field'&&x===maps.field.w-5&&Math.abs(y-maps.field.h/2)<2){say('道しるべ',['洞窟の入口は草原の北東にある。']);}
+  save();
+ }
+}
+function interact(){
+ if(!$('overlay').classList.contains('hidden')){close();return;}
+ const d={up:[0,-1],down:[0,1],left:[-1,0],right:[1,0]}[player.dir],x=player.x+d[0],y=player.y+d[1],o=objAt(x,y);
+ if(!o){say('周囲を調べる',['風が吹いている。道の先にはまだ見ぬ冒険が待っている。']);return;}
+ if(o.t==='elder'){data.story=Math.max(data.story,1);say('村長',['草原の奥にある洞窟を調査してほしい。','薬草を集め、準備を整えてから向かうといい。']);}
+ else if(o.t==='guard')say('村の兵士',['草原には魔物が出る。戦闘では「たたかう」「スキル」「どうぐ」を選べる。']);
+ else if(o.t==='well'){player.hp=player.maxHp;player.mp=player.maxMp;save();say('井戸',['HPとMPが全回復した！']);}
+ else if(o.t==='sign')say('看板',['東：風わたる草原','北東：こだまの洞窟']);
+ else if(o.t==='herb'){data.herb=true;player.potions++;save();say('薬草',['薬草を1個手に入れた！']);}
+ else if(o.t==='chest'){data.chests[o.key]=true;player.gold+=150+ids.indexOf(scene)*80;player.potions+=2;let mat=Object.keys(data.materials)[Math.min(5,Math.max(0,ids.indexOf(scene)-2))];data.materials[mat]++;save();say('宝箱',['ゴールド、薬草2個、素材を手に入れた！']);}
+ else if(o.t==='cave'){if(data.story<1)say('洞窟の入口',['村長から依頼を受けてから入ろう。']);else enterRegion('cave');}
+ else if(o.t==='portal'){let i=ids.indexOf(scene),next=ids[i+1];if(next&&regionOpen(i+1)){say('旅の道標',[`${names[i+1]}へ進みますか？`],[['進む',()=>{close();enterRegion(next);} ],['戻る',close]]);}else say('旅の道標',['この先へ進むには、この地域の守護者を倒す必要がある。']);}
+ else if(o.t==='boss'){if(scene==='field'||scene==='village')say('石碑',['まだ強い魔物の気配はない。']);else startBattle(bossNames[ids.indexOf(scene)]);}
+}
+function encounter(){
+ const pools={field:['スライム','おおねずみ','メタルフェアリー'],cave:['洞窟コウモリ','おおねずみ'],forest:['森ウルフ','毒キノコ','メタルフェアリー'],ruins:['遺跡ゴーレム','深淵の影'],desert:['砂サソリ','森ウルフ'],ice:['アイスバード','砂サソリ'],volcano:['マグマスライム','アイスバード'],sky:['天空ガーディアン','マグマスライム'],abyss:['深淵の影','天空ガーディアン','メタルフェアリー']};
+ let a=pools[scene]||['スライム'];startBattle(a[Math.floor(Math.random()*a.length)]);
+}
+function startBattle(name){
+ const e=enemyBook[name];battle={name,hp:e[0],max:e[0],atk:e[1],def:e[2],exp:e[3],gold:e[4],boss:name===bossNames[ids.indexOf(scene)]};
+ battleUI();
+}
+function battleUI(){
+ let e=battle;
+ panel('⚔ '+e.name+' が現れた！',`<p>敵HP：<b>${e.hp} / ${e.max}</b></p><div class="bar"><span style="width:${100*e.hp/e.max}%"></span></div><p>あなた HP ${player.hp}/${player.maxHp}　MP ${player.mp}/${player.maxMp}</p>`,[
+ ['攻撃',()=>attack()],['スキル',()=>skills()],['どうぐ',()=>items()],['逃げる',()=>run()]
+ ]);
+}
+function battleLog(t){panel('戦闘結果',`<p>${t}</p>`,[['続ける',()=>{if(battle)battleUI();else close();}]]);}
+function enemyTurn(){if(!battle)return;let d=Math.max(1,battle.atk-player.def+Math.floor(Math.random()*4));player.hp=Math.max(0,player.hp-d);if(player.hp<=0){battle=null;player.hp=Math.floor(player.maxHp*.6);player.mp=Math.floor(player.maxMp*.6);player.gold=Math.max(0,player.gold-20);scene='village';player.x=9;player.y=8;save();battleLog('力尽きて村へ戻された。所持金を少し失ったが、再挑戦できる。');}else battleUI();}
+function attack(){if(!battle)return;let d=Math.max(1,player.atk-battle.def+Math.floor(Math.random()*7));battle.hp=Math.max(0,battle.hp-d);if(battle.hp<=0)win();else{let e=battle.name; battleLog(`${e}に${d}ダメージ！`);setTimeout(()=>{if(battle){let hit=Math.max(1,battle.atk-player.def);player.hp-=hit;if(player.hp<=0)enemyTurn();else battleUI();}},500);}}
+function skills(){panel('スキル',player.skills.map(s=>`<p>${s}</p>`).join(''),player.skills.map(s=>[s,()=>useSkill(s)]).concat([['戻る',battleUI]]));}
+function useSkill(s){if(!battle)return;if(s==='ヒール'){if(player.mp<5){battleLog('MPが足りない！');return;}player.mp-=5;player.hp=Math.min(player.maxHp,player.hp+35);battleUI();}else{if(player.mp<7){battleLog('MPが足りない！');return;}player.mp-=7;let d=35+player.level*3;battle.hp=Math.max(0,battle.hp-d);if(battle.hp<=0)win();else{battleLog(`${s}！ ${d}ダメージ！`);setTimeout(()=>{if(battle){let hit=Math.max(1,battle.atk-player.def);player.hp-=hit;if(player.hp<=0)enemyTurn();else battleUI();}},500);}}}
+function items(){panel('どうぐ',`<p>薬草 ${player.potions}個 / エーテル ${player.ethers}個</p>`,[['薬草を使う',()=>{if(player.potions&&player.hp<player.maxHp){player.potions--;player.hp=Math.min(player.maxHp,player.hp+45);battleUI();}else battleLog('使えない！');}],['エーテルを使う',()=>{if(player.ethers){player.ethers--;player.mp=Math.min(player.maxMp,player.mp+18);battleUI();}else battleLog('エーテルがない！');}],['戻る',battleUI]]);}
+function run(){if(battle?.boss){battleLog('ボス戦からは逃げられない！');return;}battle=null;close();say('逃走成功',['うまく逃げ切った！']);}
+function win(){
+ const e=battle;data.kills[e.name]=(data.kills[e.name]||0)+1;player.exp+=e.exp;player.gold+=e.gold;
+ let reward=`EXP ${e.exp} / G ${e.gold} を獲得！`;
+ if(e.boss){data.bosses[scene]=true;reward+=' 守護者を倒し、次の地域への道が開いた！';}
+ while(player.exp>=player.level*45&&player.level<99){player.exp-=player.level*45;player.level++;player.maxHp+=10;player.maxMp+=4;player.atk+=2;player.def+=2;player.hp=player.maxHp;player.mp=player.maxMp;player.skillPoints++;}
+ if(Math.random()<.25){let mat=Object.keys(data.materials)[Math.min(5,Math.max(0,ids.indexOf(scene)-2))];data.materials[mat]++;}
+ battle=null;save();say('勝利！',[`${e.name}を倒した！`,reward,`現在 Lv.${player.level} / スキルポイント ${player.skillPoints}`]);
+}
+function openMenu(){
+ panel('冒険者メニュー',`<p>Lv.${player.level}　EXP ${player.exp}/${player.level*45}　所持金 ${player.gold}G</p><p>HP ${player.hp}/${player.maxHp}　MP ${player.mp}/${player.maxMp}</p><p>攻撃 ${player.atk}　防御 ${player.def}　スキルポイント ${player.skillPoints}</p>`,[
+ ['ステータス',status],['装備・鍛冶',forge],['スキル習得',learn],['クエスト',quests],['図鑑',codex],['セーブ',()=>{save();say('セーブ',['冒険の記録を保存した。']);}],['閉じる',close]
+ ]);
+}
+function status(){panel('ステータス',`<p>レベル：${player.level}</p><p>HP：${player.hp}/${player.maxHp}　MP：${player.mp}/${player.maxMp}</p><p>攻撃：${player.atk}　防御：${player.def}</p><p>討伐数：${Object.values(data.kills).reduce((a,b)=>a+b,0)}体</p><p>プレイ記録：${Math.floor(data.play/60)}分</p>`,[['戻る',openMenu]]);}
+function forge(){let m=data.materials;panel('鍛冶屋',`<p>素材：木材${m.wood} / 鉱石${m.ore} / 魔晶石${m.crystal} / 氷晶${m.ice} / 火種${m.ember} / 星片${m.star}</p><p>武器強化：攻撃+5（鉱石3・魔晶石1・100G）</p><p>防具強化：防御+4（木材3・鉱石2・100G）</p>`,[['武器を強化',()=>{if(m.ore>=3&&m.crystal>=1&&player.gold>=100){m.ore-=3;m.crystal--;player.gold-=100;player.atk+=5;player.weapon++;save();forge();}else say('素材不足',['必要素材かゴールドが足りない。']);}],['防具を強化',()=>{if(m.wood>=3&&m.ore>=2&&player.gold>=100){m.wood-=3;m.ore-=2;player.gold-=100;player.def+=4;player.armor++;save();forge();}else say('素材不足',['必要素材かゴールドが足りない。']);}],['戻る',openMenu]]);}
+function learn(){let choices=[['強打',3],['大回復',3],['炎の嵐',4],['守りの構え',5]];panel('スキル習得',`<p>スキルポイント：${player.skillPoints}</p>`,choices.map(([s,cost])=>[`${s}（${cost}pt）`,()=>{if(player.skillPoints>=cost&&!player.skills.includes(s)){player.skillPoints-=cost;player.skills.push(s);save();learn();}else say('習得できない',['ポイント不足、または習得済み。']);}]).concat([['戻る',openMenu]]));}
+function quests(){let k=data.kills;let rows=[['スライム討伐',k['スライム']||0,10,120],['森ウルフ討伐',k['森ウルフ']||0,8,260],['魔物研究',Object.values(k).reduce((a,b)=>a+b,0),50,800]];panel('クエスト',rows.map(([n,v,t,r])=>`<p>${n}：${v}/${t}　報酬 ${r}G</p>`).join(''),rows.map(([n,v,t,r],i)=>[`報酬受取 ${i+1}`,()=>{let key='quest'+i;if(v>=t&&!data.quests[key]){data.quests[key]=true;player.gold+=r;save();quests();}else say('未達成',['条件を達成すると報酬を受け取れる。']);}]).concat([['戻る',openMenu]]));}
+function codex(){let entries=Object.keys(enemyBook);panel('魔物図鑑',`<p>発見・討伐した魔物：${Object.keys(data.kills).length}/${entries.length}</p>`+entries.map(n=>`<div class="item"><span>${n}</span><span>${data.kills[n]||0}体</span></div>`).join(''),[['戻る',openMenu]]);}
+function tick(){frame++;if(lock>0)lock--;if(!$('overlay').classList.contains('hidden')||battle){draw();requestAnimationFrame(tick);return;}let dx=0,dy=0;if(keys.arrowup||keys.w)dy=-1;else if(keys.arrowdown||keys.s)dy=1;else if(keys.arrowleft||keys.a)dx=-1;else if(keys.arrowright||keys.d)dx=1;if((dx||dy)&&lock<=0){move(dx,dy);lock=7;}draw();requestAnimationFrame(tick);}
+window.addEventListener('keydown',e=>{let k=e.key.toLowerCase();if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k))e.preventDefault();keys[k]=true;if((k==='enter'||k===' ')&&!e.repeat){if(!$('overlay').classList.contains('hidden'))close();else interact();}if(k==='escape'&&!battle)openMenu();});
+window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+window.addEventListener('blur',()=>Object.keys(keys).forEach(k=>keys[k]=false));
+document.querySelectorAll('[data-dir]').forEach(b=>{let k='arrow'+b.dataset.dir;b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);keys[k]=true;});let off=()=>keys[k]=false;b.addEventListener('pointerup',off);b.addEventListener('pointercancel',off);b.addEventListener('lostpointercapture',off);});
+function bindTap(el,fn){
+ el.addEventListener('pointerup',e=>{e.preventDefault();e.stopPropagation();fn();});
+ el.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();});
+}
+bindTap($('interact'),interact);bindTap($('menu'),openMenu);
+load();draw();tick();
+setInterval(()=>{data.play++;if(data.play%15===0)save();},1000);
+})();
+</script></body></html>
